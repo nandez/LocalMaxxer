@@ -76,7 +76,7 @@ function viaSetup(): boolean {
 export async function checkUpdate(): Promise<UpdateInfo> {
   const p = pkg();
   const current = p.version;
-  const repo = p.updateRepo ?? '';
+  const repo: string = ''; // In-app updates are off in this fork; use scripts/update-fork.sh.
   const base: UpdateInfo = { current, latest: null, newer: false, notes: '', asset: null, configured: /^[\w.-]+\/[\w.-]+$/.test(repo) && !repo.startsWith('OWNER/'), installable: canInstall() };
   if (!base.configured) return { ...base, error: 'The update source is not set up yet.' };
   try {
