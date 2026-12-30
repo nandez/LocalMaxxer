@@ -366,7 +366,11 @@ fn alias(c: &ToolCall, cfg: &AgentCfg) -> ToolCall {
         "shell" => match a("command").filter(|t| !t.trim().is_empty()) {
             Some(cmd) => mk("run_shell_command", vec![("command", Some(cmd)), ("directory", a("dir")), ("background", a("background")), ("timeout_seconds", a("timeout"))]),
             None if a("task").is_some() => mk("background_output", vec![("task_id", a("task"))]),
-            None => mk("run_shell_command", Vec::new()),
+            None => {
+                let sent: Vec<String> = c.args.iter().map(|(k, v)| format!("{k} ({} characters)", v.chars().count())).collect();
+                ipc::log("warn", format!("shell was called without a command, it got: {}", if sent.is_empty() { "nothing".to_string() } else { sent.join(", ") }));
+                mk("run_shell_command", Vec::new())
+            }
         },
         _ => c.clone(),
     }
@@ -1233,7 +1237,7 @@ fn put_back(kept: Vec<(PathBuf, Vec<u8>)>) -> String {
 }
 
 fn shell(c: &ToolCall, cfg: &AgentCfg) -> Result<ToolOut, String> {
-    let command = need(c, "command")?.to_string();
+    let command = arg(c, "command").ok_or("missing the command parameter, so nothing was run. The shell works. Call it again and put the command line itself in command, for example command=pwd.")?.to_string();
     let dir = arg(c, "directory").map(|d| resolve(cfg, d)).unwrap_or_else(|| cfg.workspace.clone());
     if !dir.is_dir() {
         return Err(format!("the folder {} does not exist", dir.display()));

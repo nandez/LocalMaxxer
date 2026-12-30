@@ -119,6 +119,21 @@ impl Words {
     }
 }
 
+// How much of a draft to keep inside a tool call. The form only sees whole steps, so a step must not run past the end of a tag.
+fn to_tag<'a>(first: &[u8], draft: impl Iterator<Item = &'a [u8]>) -> usize {
+    if first.contains(&b'>') {
+        return 0;
+    }
+    let mut n = 0;
+    for piece in draft {
+        n += 1;
+        if piece.contains(&b'>') {
+            break;
+        }
+    }
+    n
+}
+
 fn stuck(past: &[u32]) -> Option<(u32, f32)> {
     let n = past.len();
     for p in 1..=1024.min(n / 2) {
@@ -988,7 +1003,13 @@ impl Writer {
                 v.joined.clear();
                 Vec::new()
             } else {
-                let d = self.plan(v, k, most)?;
+                let mut d = self.plan(v, k, most)?;
+                if self.calling && !self.body {
+                    let keep = to_tag(self.words.piece(k), d.iter().map(|k| self.words.piece(*k)));
+                    d.truncate(keep);
+                    v.trust.truncate(keep + 1);
+                    v.joined.truncate(keep + 1);
+                }
                 let sure = v.trust.iter().skip(1).take_while(|c| **c >= CLEAR).count();
                 if eye.is_none() && sure >= 2 && self.loops.scene.code() && !self.quick() && !self.long() && self.past.len() >= self.slow && self.loops.stale() < CIRCLE {
                     copy = true;
@@ -1118,5 +1139,22 @@ impl Writer {
         toks.truncate(i + 1);
         toks.drain(..skip);
         Ok(toks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_tag;
+
+    fn keep(first: &str, draft: &[&str]) -> usize {
+        to_tag(first.as_bytes(), draft.iter().map(|p| p.as_bytes()))
+    }
+
+    #[test]
+    fn a_draft_in_a_call_stops_where_a_tag_ends() {
+        assert_eq!(keep("/tmp", &["</", "｜DSML｜", " parameter", ">\n", "</"]), 4);
+        assert_eq!(keep(">", &["\n", "</"]), 0);
+        assert_eq!(keep("ls", &[" -la"]), 1);
+        assert_eq!(keep("ls", &[]), 0);
     }
 }

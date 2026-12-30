@@ -166,7 +166,9 @@ impl Form {
             }
             None => open.clone(),
         };
-        let miss = tool.needs.iter().map(String::as_str).find(|k| !used.contains(k));
+        // The schema cannot say "command or task", so a shell call with neither is caught here before it closes.
+        let idle = tool.name == "shell" && !used.is_empty() && !used.contains(&"command") && !used.contains(&"task");
+        let miss = tool.needs.iter().map(String::as_str).find(|k| !used.contains(k)).or(idle.then_some("command"));
         if used.is_empty() {
             let tail = rest(">\n", said)?;
             return (!tool.keys.is_empty()).then(|| format!("{tail}{}", ask(miss)));
@@ -195,5 +197,42 @@ impl Form {
         let e = last.find('"')?;
         let text = tool.keys.iter().find(|x| x.0 == last[..e])?.1;
         rest(&format!(" string=\"{text}\">"), &last[e + 1..]).filter(|r| !r.is_empty()).map(str::to_string)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shell(args: &[(&str, &str)]) -> String {
+        let mut s = format!("<{DSML} invoke name=\"shell\">\n");
+        for (k, v) in args {
+            s += &format!("<{DSML} parameter name=\"{k}\" string=\"true\">{v}</{DSML} parameter>");
+            s.push('\n');
+        }
+        s.trim_end().to_string()
+    }
+
+    fn form() -> Form {
+        Form::new(&crate::tools::schema(false))
+    }
+
+    #[test]
+    fn shell_cannot_close_with_neither_command_nor_task() {
+        let ask = format!("\n<{DSML} parameter name=\"command\" string=\"true\">");
+        assert_eq!(form().next(&shell(&[("dir", "/tmp")])), Some(ask.clone()));
+        assert_eq!(form().next(&shell(&[("dir", "/tmp"), ("background", "true")])), Some(ask));
+    }
+
+    #[test]
+    fn shell_may_close_with_a_command_or_a_task() {
+        assert_eq!(form().next(&shell(&[("command", "pwd")])), Some("\n".to_string()));
+        assert_eq!(form().next(&shell(&[("task", "task1")])), Some("\n".to_string()));
+    }
+
+    #[test]
+    fn required_parameters_are_still_asked_for_first() {
+        let call = format!("<{DSML} invoke name=\"read\">\n");
+        assert_eq!(form().next(&call), Some(format!("<{DSML} parameter name=\"path\" string=\"true\">")));
     }
 }
